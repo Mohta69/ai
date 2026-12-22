@@ -4,6 +4,6 @@ ai() {
     read -rs AIKEY
     echo
   fi
-  curl -s https://ai.YOUR-SUBDOMAIN.workers.dev -H "x-key: $AIKEY" -d "$*"
+  curl -s https://ai.mohta-gt3rs.workers.dev -H "x-key: $AIKEY" -d "$*"
   echo
 }
