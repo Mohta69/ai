@@ -2,50 +2,96 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Paste</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css" media="(prefers-color-scheme: light)">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" media="(prefers-color-scheme: dark)">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
 <style>
-  body { font-family: system-ui; max-width: 700px; margin: 40px auto; padding: 0 16px; color-scheme: light dark }
+  body { font-family: system-ui; max-width: 800px; margin: 40px auto; padding: 0 16px; color-scheme: light dark }
   textarea { width: 100%; height: 50vh; box-sizing: border-box; font-family: monospace }
-  input, button { padding: 8px; margin: 8px 8px 0 0 }
+  input, select, button { padding: 8px; margin: 8px 8px 0 0 }
+  #view { display: flex; border: 1px solid #8884; margin-top: 8px }
+  #view pre { margin: 0; padding: 12px; font: 14px/1.5 monospace }
+  #nums { text-align: right; opacity: .5; user-select: none }
+  #code { flex: 1; overflow-x: auto }
+  #code.hljs { padding: 12px }
+  [hidden] { display: none !important }
 </style>
 <h2>Paste</h2>
 <textarea id="text" placeholder="Paste here"></textarea>
+<div id="view" hidden><pre id="nums"></pre><pre id="code" class="hljs"></pre></div>
 <input id="slug" placeholder="Custom name (optional)">
 <input id="pass" type="password" placeholder="View password (optional)" autocomplete="new-password">
+<select id="ttl">
+  <option value="3600">1 hour</option>
+  <option value="86400">1 day</option>
+  <option value="2592000" selected>30 days</option>
+  <option value="0">Never</option>
+</select>
 <input id="key" type="password" placeholder="Upload key">
 <button id="save">Save</button>
+<button id="mine">My pastes</button>
 <button id="unlock" hidden>Unlock</button>
 <button id="copy" hidden>Copy</button>
+<button id="del" hidden>Delete</button>
 <a id="raw" target="_blank" hidden>Raw</a>
 <p id="out"></p>
+<ul id="list"></ul>
 <script>
   const api = "https://paste.mohta-gt3rs.workers.dev";
   const id = location.hash.slice(1);
+  const page = location.href.split("#")[0];
+  let current = "";
+
+  const call = async (path, options) => {
+    try {
+      const r = await fetch(api + path, options);
+      return { ok: r.ok, status: r.status, body: await r.text() };
+    } catch {
+      return { ok: false, body: "Could not reach the server" };
+    }
+  };
+
+  const link = (name, label) => {
+    const a = document.createElement("a");
+    a.href = page + "#" + name;
+    a.textContent = label;
+    a.target = "_blank";
+    return a;
+  };
+
+  function show(body) {
+    current = body;
+    nums.textContent = body.split("\n").map((_, i) => i + 1).join("\n");
+    if (window.hljs && body.length < 100000) code.innerHTML = hljs.highlightAuto(body).value;
+    else code.textContent = body;
+    view.hidden = false;
+  }
 
   async function load() {
     out.textContent = "Loading...";
-    try {
-      const r = await fetch(api + "/" + id, { headers: { "x-pass": encodeURIComponent(pass.value) } });
-      if (r.status === 401) {
-        pass.hidden = unlock.hidden = false;
-        out.textContent = pass.value ? "Wrong password" : "This paste needs a password";
-        return;
-      }
-      const body = await r.text();
-      if (!r.ok) { out.textContent = body; return; }
-      text.value = body;
-      pass.hidden = unlock.hidden = true;
-      copy.hidden = raw.hidden = false;
-      raw.href = api + "/" + id;
-      out.textContent = "";
-    } catch {
-      out.textContent = "Could not reach the server";
+    const r = await call("/" + id, { headers: { "x-pass": encodeURIComponent(pass.value) } });
+    if (r.status === 401) {
+      pass.hidden = unlock.hidden = false;
+      out.textContent = pass.value ? "Wrong password" : "This paste needs a password";
+      return;
     }
+    if (!r.ok) { out.textContent = r.body; return; }
+    show(r.body);
+    pass.hidden = unlock.hidden = true;
+    copy.hidden = raw.hidden = del.hidden = false;
+    raw.href = api + "/" + id;
+    out.textContent = "";
+  }
+
+  async function remove(name, secret) {
+    if (!confirm("Delete " + name + "?")) return false;
+    const r = await call("/" + name, { method: "DELETE", headers: { "x-key": secret } });
+    out.textContent = r.body;
+    return r.ok;
   }
 
   if (id) {
-    slug.hidden = key.hidden = save.hidden = pass.hidden = true;
-    text.readOnly = true;
-    text.placeholder = "";
+    text.hidden = slug.hidden = ttl.hidden = key.hidden = save.hidden = mine.hidden = pass.hidden = true;
     pass.placeholder = "Password";
     load();
   }
@@ -55,27 +101,43 @@
   pass.onkeydown = e => { if (id && e.key === "Enter") load(); };
 
   copy.onclick = async () => {
-    await navigator.clipboard.writeText(text.value);
+    await navigator.clipboard.writeText(current);
     copy.textContent = "Copied!";
     setTimeout(() => copy.textContent = "Copy", 1500);
   };
 
+  del.onclick = async () => {
+    const secret = prompt("Upload key");
+    if (secret && await remove(id, secret)) {
+      view.hidden = copy.hidden = raw.hidden = del.hidden = true;
+    }
+  };
+
   save.onclick = async () => {
     out.textContent = "Saving...";
-    try {
-      const r = await fetch(api + "?id=" + encodeURIComponent(slug.value), {
-        method: "POST",
-        headers: { "x-key": key.value, "x-pass": encodeURIComponent(pass.value) },
-        body: text.value
-      });
-      const result = await r.text();
-      if (!r.ok) { out.textContent = result; return; }
-      const a = document.createElement("a");
-      a.href = a.textContent = location.href.split("#")[0] + "#" + result.split("/").pop();
-      a.target = "_blank";
-      out.replaceChildren(a);
-    } catch {
-      out.textContent = "Could not reach the server";
-    }
+    const r = await call("?id=" + encodeURIComponent(slug.value) + "&ttl=" + ttl.value, {
+      method: "POST",
+      headers: { "x-key": key.value, "x-pass": encodeURIComponent(pass.value) },
+      body: text.value
+    });
+    if (!r.ok) { out.textContent = r.body; return; }
+    const name = r.body.split("/").pop();
+    out.replaceChildren(link(name, page + "#" + name));
+  };
+
+  mine.onclick = async () => {
+    const r = await call("?list", { headers: { "x-key": key.value } });
+    if (!r.ok) { out.textContent = r.body; return; }
+    const items = JSON.parse(r.body);
+    out.textContent = items.length ? "" : "No pastes yet";
+    list.replaceChildren(...items.map(p => {
+      const li = document.createElement("li");
+      const when = p.expires ? "expires " + new Date(p.expires * 1000).toLocaleString() : "never expires";
+      const button = document.createElement("button");
+      button.textContent = "Delete";
+      button.onclick = async () => { if (await remove(p.id, key.value)) li.remove(); };
+      li.append(link(p.id, p.id), (p.locked ? " (locked)" : "") + " - " + when + " ", button);
+      return li;
+    }));
   };
 </script>
