@@ -9,14 +9,29 @@
 </style>
 <h2>Paste</h2>
 <textarea id="text" placeholder="Paste here"></textarea>
+<input id="slug" placeholder="Custom name (optional)">
 <input id="key" type="password" placeholder="Key">
 <button id="save">Save</button>
 <p id="out"></p>
 <script>
+  const api = "https://paste.mohta-gt3rs.workers.dev";
+
+  if (location.hash) {
+    key.hidden = save.hidden = slug.hidden = true;
+    text.readOnly = true;
+    text.value = "Loading...";
+    fetch(api + "/" + location.hash.slice(1))
+      .then(r => r.text())
+      .then(t => text.value = t)
+      .catch(() => text.value = "Could not reach the server");
+  }
+
+  onhashchange = () => location.reload();
+
   save.onclick = async () => {
     out.textContent = "Saving...";
     try {
-      const r = await fetch("https://paste.mohta-gt3rs.workers.dev", {
+      const r = await fetch(api + "?id=" + encodeURIComponent(slug.value), {
         method: "POST",
         headers: { "x-key": key.value },
         body: text.value
@@ -24,7 +39,8 @@
       const result = await r.text();
       if (!r.ok) { out.textContent = result; return; }
       const a = document.createElement("a");
-      a.href = a.textContent = result;
+      a.href = a.textContent = location.href.split("#")[0] + "#" + result.split("/").pop();
+      a.target = "_blank";
       out.replaceChildren(a);
     } catch {
       out.textContent = "Could not reach the server";
