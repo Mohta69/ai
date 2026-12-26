@@ -10,30 +10,62 @@
 <h2>Paste</h2>
 <textarea id="text" placeholder="Paste here"></textarea>
 <input id="slug" placeholder="Custom name (optional)">
-<input id="key" type="password" placeholder="Key">
+<input id="pass" type="password" placeholder="View password (optional)" autocomplete="new-password">
+<input id="key" type="password" placeholder="Upload key">
 <button id="save">Save</button>
+<button id="unlock" hidden>Unlock</button>
+<button id="copy" hidden>Copy</button>
+<a id="raw" target="_blank" hidden>Raw</a>
 <p id="out"></p>
 <script>
   const api = "https://paste.mohta-gt3rs.workers.dev";
+  const id = location.hash.slice(1);
 
-  if (location.hash) {
-    key.hidden = save.hidden = slug.hidden = true;
+  async function load() {
+    out.textContent = "Loading...";
+    try {
+      const r = await fetch(api + "/" + id, { headers: { "x-pass": encodeURIComponent(pass.value) } });
+      if (r.status === 401) {
+        pass.hidden = unlock.hidden = false;
+        out.textContent = pass.value ? "Wrong password" : "This paste needs a password";
+        return;
+      }
+      const body = await r.text();
+      if (!r.ok) { out.textContent = body; return; }
+      text.value = body;
+      pass.hidden = unlock.hidden = true;
+      copy.hidden = raw.hidden = false;
+      raw.href = api + "/" + id;
+      out.textContent = "";
+    } catch {
+      out.textContent = "Could not reach the server";
+    }
+  }
+
+  if (id) {
+    slug.hidden = key.hidden = save.hidden = pass.hidden = true;
     text.readOnly = true;
-    text.value = "Loading...";
-    fetch(api + "/" + location.hash.slice(1))
-      .then(r => r.text())
-      .then(t => text.value = t)
-      .catch(() => text.value = "Could not reach the server");
+    text.placeholder = "";
+    pass.placeholder = "Password";
+    load();
   }
 
   onhashchange = () => location.reload();
+  unlock.onclick = load;
+  pass.onkeydown = e => { if (id && e.key === "Enter") load(); };
+
+  copy.onclick = async () => {
+    await navigator.clipboard.writeText(text.value);
+    copy.textContent = "Copied!";
+    setTimeout(() => copy.textContent = "Copy", 1500);
+  };
 
   save.onclick = async () => {
     out.textContent = "Saving...";
     try {
       const r = await fetch(api + "?id=" + encodeURIComponent(slug.value), {
         method: "POST",
-        headers: { "x-key": key.value },
+        headers: { "x-key": key.value, "x-pass": encodeURIComponent(pass.value) },
         body: text.value
       });
       const result = await r.text();
